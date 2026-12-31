@@ -1,6 +1,6 @@
-# Calm Cruise seas
+# Cruisader seas
 
-Turns NOAA's global wave forecast into small files that the Calm Cruise app can download.
+Turns NOAA's global wave forecast into small files that the Cruisader app can download.
 Four times a day, `.github/workflows/waves.yml` runs `build.py` and publishes the result
 on GitHub Pages. The top of `build.py` explains the file format.
 

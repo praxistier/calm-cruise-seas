@@ -5,10 +5,15 @@ public storage and writes, into the folder given as the first argument:
 
   latest.json            which run is current, and how to read the tiles
   <run>/<row>-<col>.bin  one 5 by 5 degree square, 20 x 20 points
+  <run>/globe-<n>.png    the whole world every 12 hours, for coloring the app's globe
 
 Each .bin holds one byte per reading, in this order: time step, then latitude
 from south to north, then longitude from west to east. The byte is the wave
 height in tenths of a metre. 255 means there is no reading (land or ice).
+
+The globe pictures are 720 x 360 grey pixels, north at the top and 180W on the left.
+Grey / 30 is the height in metres, up to 8.5. They are smoothed and spread over the
+coasts, so they are for looking at, never for giving someone a number.
 """
 import concurrent.futures as cf
 import datetime as dt
@@ -21,6 +26,7 @@ import urllib.request
 
 import eccodes
 import numpy as np
+from PIL import Image
 
 BUCKET = "https://noaa-gfs-bdp-pds.s3.amazonaws.com"
 STEPS = list(range(0, 385, 3))
@@ -28,6 +34,7 @@ GRID = 0.25
 TILE = 5
 POINTS = int(TILE / GRID)
 MISSING = 255
+GLOBE_STEP = 4  # every fourth step, which is 12 hours
 
 
 def fetch(url, byte_range=None, tries=4):
@@ -88,6 +95,27 @@ def wave_height(run, step):
     return np.roll(tenths[::-1][:720], 720, axis=1)
 
 
+def globe_picture(tenths):
+    """The world at half the detail, with land filled in from the nearest sea."""
+    sea = tenths.astype(float)
+    sea[tenths == MISSING] = np.nan
+    for _ in range(14):
+        gaps = np.isnan(sea)
+        if not gaps.any():
+            break
+        near = np.stack([np.roll(sea, by, axis) for axis in (0, 1) for by in (1, -1)])
+        known = ~np.isnan(near)
+        count = known.sum(axis=0)
+        fill = gaps & (count > 0)
+        sea[fill] = np.where(known, near, 0).sum(axis=0)[fill] / count[fill]
+    sea = np.nan_to_num(sea, nan=5.0)
+    for _ in range(3):  # hides the edges of NOAA's squares
+        for axis in (0, 1):
+            sea = (np.roll(sea, 1, axis) + 2 * sea + np.roll(sea, -1, axis)) / 4
+    grey = np.rint(np.minimum(sea, 85) * 3).astype(np.uint8)
+    return Image.fromarray(grey[::2, ::2][::-1])
+
+
 def main():
     out = pathlib.Path(sys.argv[1])
     run = newest_run(dt.datetime.now(dt.timezone.utc))
@@ -107,11 +135,16 @@ def main():
                 count += 1
     if count < 1000:
         raise SystemExit(f"Only {count} squares have sea in them, so something is wrong")
+    frames = range(0, len(STEPS), GLOBE_STEP)
+    for n, step in enumerate(frames):
+        globe_picture(sea[step]).save(folder / f"globe-{n}.png", optimize=True)
     (out / "latest.json").write_text(json.dumps({
         "run": run.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "folder": name,
         "stepHours": 3,
         "steps": len(STEPS),
+        "globeStepHours": 3 * GLOBE_STEP,
+        "globeFrames": len(frames),
         "source": "NOAA GFS-Wave",
     }))
     np.save(out.parent / "mask.npy", (sea != MISSING).any(axis=0)) if "--mask" in sys.argv else None

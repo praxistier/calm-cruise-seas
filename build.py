@@ -95,6 +95,9 @@ def wave_height(run, step):
     return np.roll(tenths[::-1][:720], 720, axis=1)
 
 
+BLUR = 8  # squares of a quarter degree on each side
+
+
 def globe_picture(tenths):
     """The world at half the detail, with land filled in from the nearest sea."""
     sea = tenths.astype(float)
@@ -109,9 +112,13 @@ def globe_picture(tenths):
         fill = gaps & (count > 0)
         sea[fill] = np.where(known, near, 0).sum(axis=0)[fill] / count[fill]
     sea = np.nan_to_num(sea, nan=5.0)
-    for _ in range(3):  # hides the edges of NOAA's squares
-        for axis in (0, 1):
-            sea = (np.roll(sea, 1, axis) + 2 * sea + np.roll(sea, -1, axis)) / 4
+    for _ in range(2):  # a wide average, so the globe shows soft areas instead of many small spots
+        for axis, edge in ((0, "edge"), (1, "wrap")):
+            pad = [(0, 0), (0, 0)]
+            pad[axis] = (BLUR + 1, BLUR)
+            sums = np.cumsum(np.pad(sea, pad, mode=edge), axis=axis)
+            wide = 2 * BLUR + 1
+            sea = (np.take(sums, range(wide, sums.shape[axis]), axis) - np.take(sums, range(sums.shape[axis] - wide), axis)) / wide
     grey = np.rint(np.minimum(sea, 85) * 3).astype(np.uint8)
     return Image.fromarray(grey[::2, ::2][::-1])
 

@@ -29,6 +29,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: python build.py site
+      - run: cp -r earth site/earth
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
